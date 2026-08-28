@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0e13" />
+    <title>Web API examples — from raw data to augmented reality</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav id="homeNav">
+    <button id="homeButton" aria-label="Back to the menu">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M15 5 L8 12 L15 19" fill="none" stroke="currentColor"
+                  stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+    </button>
+</nav>
+
+
+<!-- ======================================================= MENU ========= -->
+<section id="menuPanel" class="panel menu active">
+    <header>
+        <h1>Two boring APIs</h1>
+        <p class="lede">
+            A browser can tell you which way a phone is tilted, and it can show you what the
+            camera sees. That is all either API does. The difference between the top row and
+            the bottom row of this page is <em>arithmetic</em>.
+        </p>
+    </header>
+
+    <h2><span class="num">1</span> The raw data</h2>
+    <div class="cards">
+        <button class="card plain" data-panel="tiltPanel">
+            <span class="card-title">Tilt readout</span>
+            <span class="card-sub">DeviceOrientationEvent → three numbers on a screen.</span>
+        </button>
+        <button class="card plain" data-panel="cameraPanel">
+            <span class="card-title">Camera &amp; snapshot</span>
+            <span class="card-sub">getUserMedia → a video element and a still frame.</span>
+        </button>
+    </div>
+
+    <h2><span class="num">2</span> The same two APIs, used properly</h2>
+    <div class="cards">
+        <button class="card fancy" data-panel="magicPanel" style="--accent:#5fd0ff">
+            <span class="card-title">Magic Window</span>
+            <span class="card-sub">
+                Objects and a floor grid that stay bolted to the real room while you turn
+                around. Tap to pin a marker onto a real thing.
+            </span>
+            <span class="card-tag">perspective projection</span>
+        </button>
+        <button class="card fancy" data-panel="shooterPanel" style="--accent:#ff9a4d">
+            <span class="card-title">Spatial Invaders</span>
+            <span class="card-sub">
+                Targets floating all around you. Aim by turning your body; the room is
+                the level.
+            </span>
+            <span class="card-tag">the screen is a window, not a page</span>
+        </button>
+        <button class="card fancy" data-panel="psPanel" style="--accent:#c98bff">
+            <span class="card-title">Photo Sphere</span>
+            <span class="card-sub">
+                Sweep the phone around and every camera frame gets filed by the direction it
+                came from, building one panorama you can then look around inside.
+            </span>
+            <span class="card-tag">both APIs at once · this is Street View</span>
+        </button>
+    </div>
+
+    <footer class="foot">
+        No WebXR, no WebGL, no libraries. Serve over <code>https://</code> or
+        <code>localhost</code>, and open it on a phone.
+    </footer>
+</section>
+
+
+<!-- ================================================== TILT READOUT ====== -->
+<section id="tiltPanel" class="panel readout">
+    <div class="readout-box">
+        <div class="row"><span class="label">alpha</span><span id="alphaReadout" class="value">—</span><span class="axis">z · compass</span></div>
+        <div class="row"><span class="label">beta</span><span id="betaReadout" class="value">—</span><span class="axis">x · front-to-back</span></div>
+        <div class="row"><span class="label">gamma</span><span id="gammaReadout" class="value">—</span><span class="axis">y · side-to-side</span></div>
+        <p id="tiltNote" class="note">waiting for the sensor…</p>
+        <p class="aside">
+            Three numbers, sixty times a second. That really is the entire API — everything
+            in section 2 of the menu is built out of nothing but these.
+        </p>
+    </div>
+</section>
+
+
+<!-- ================================================= CAMERA BASIC ======= -->
+<section id="cameraPanel" class="panel basic-camera">
+    <video id="video" playsinline muted></video>
+    <button id="startbutton">Take photo</button>
+    <canvas id="canvas" hidden></canvas>
+    <img id="photo" alt="The captured frame will appear here." />
+    <p id="cameraStatus" class="note"></p>
+</section>
+
+
+<!-- ================================================== MAGIC WINDOW ====== -->
+<section id="magicPanel" class="panel ar">
+    <video id="mwVideo" class="ar-video" playsinline muted></video>
+    <canvas id="mwCanvas" class="ar-canvas"></canvas>
+    <div id="mwHud" class="hud"></div>
+    <div id="mwToast" class="toast"></div>
+    <div class="controls">
+        <button id="mwRecentre" class="ctl">Set north here</button>
+        <button id="mwClear" class="ctl">Clear pins</button>
+        <label class="ctl slider">
+            lens <input id="mwFov" type="range" min="45" max="95" value="65" />
+            <span id="mwFovLabel">65°</span>
+        </label>
+    </div>
+</section>
+
+
+<!-- ================================================ SPATIAL INVADERS ==== -->
+<section id="shooterPanel" class="panel ar">
+    <video id="sgVideo" class="ar-video" playsinline muted></video>
+    <canvas id="sgCanvas" class="ar-canvas"></canvas>
+    <div class="game-hud">
+        <div id="sgScore" class="score">0</div>
+        <div id="sgTime" class="time">60.0s</div>
+    </div>
+    <div id="sgOverlay" class="game-overlay">
+        <h3 id="sgOverTitle">Spatial Invaders</h3>
+        <p id="sgOverBody"></p>
+        <button id="sgOverBtn" class="big-btn">Start</button>
+    </div>
+</section>
+
+
+<!-- =================================================== PHOTO SPHERE ===== -->
+<section id="psPanel" class="panel ar" data-mode="capture">
+    <video id="psVideo" class="ar-video" playsinline muted></video>
+    <canvas id="psOverlay" class="ar-canvas"></canvas>
+    <canvas id="psView" class="ar-view"></canvas>
+    <div id="psFlatWrap" class="flat-wrap"><canvas id="psFlat"></canvas></div>
+    <div id="psStatus" class="hud"></div>
+    <div id="psHint" class="hint"></div>
+    <div class="controls">
+        <button id="psCapture" class="ctl primary">Start sweeping</button>
+        <button id="psLook" class="ctl">Look around</button>
+        <button id="psFlatBtn" class="ctl">Unroll it</button>
+        <button id="psReset" class="ctl">Reset</button>
+    </div>
+</section>
+
+
+<script src="js/ar-core.js"></script>
+<script src="js/demo-magicwindow.js"></script>
+<script src="js/demo-shooter.js"></script>
+<script src="js/demo-photosphere.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
