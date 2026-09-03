@@ -1,12 +1,20 @@
-# Web API examples — from raw data to augmented reality
+# Web API examples
 
 Examples of using two ordinary Web APIs:
 
 1. **Device Orientation API** — the device's tilt
 2. **MediaCapture (`getUserMedia`)** — the device's camera
 
-The first two demos read those APIs and print what they say. The other three do
-something with the answer. That gap is the entire point of the repository.
+Each example is a single self-contained HTML file you can open and read from top
+to bottom. Nothing is shared between them, so you can take one away on its own.
+
+| file | what it shows |
+|---|---|
+| [`orientation.html`](orientation.html) | The tilt sensor's three angles, unedited. Includes the permission dance some browsers require, which is the part that catches people out. |
+| [`camera.html`](camera.html) | A live `<video>`, and one frame copied onto a `<canvas>`. |
+| [`palette.html`](palette.html) | Point the camera at anything and pull out the colours it is mostly made of, as hex codes you can copy. |
+| [`parallax.html`](parallax.html) | A layered card that gains depth as you tilt the phone. Falls back to the mouse on a desktop. |
+| [`index.html`](index.html) | A page linking to the three. |
 
 ## Running it
 
@@ -16,105 +24,84 @@ Both APIs need a **secure context**, so `file://` will not work:
 python3 -m http.server 8000
 ```
 
-then open `http://localhost:8000` — or put it on any `https://` host and open it
-**on a phone**. On a laptop everything still runs, and you can drag with the
-mouse to pretend you are turning the device.
+Then open `http://localhost:8000` — or put it on any `https://` host and open it
+on a phone.
 
-On iOS you will be asked for permission to use motion sensors. That request has
-to come from inside a tap, which is why it happens as you enter a demo rather
-than on page load.
+## The point of the third one
 
-## What's here
+The first two examples read an API and print the answer. That is worth seeing
+once, but it invites the reasonable question *why would I want this?*
 
-| | |
-|---|---|
-| **Tilt readout** | Three numbers, sixty times a second. This is genuinely everything the orientation API gives you. |
-| **Camera & snapshot** | A `<video>` and a `<canvas>`. This is genuinely everything the capture API gives you. |
-| **Magic Window** | A floor grid, a compass, and floating objects that stay bolted to the real room while you turn around. Tap to pin a marker onto a real thing, spin on the spot, and it is still there when you come back. |
-| **Spatial Invaders** | Targets scattered around you in a full sphere. You aim by turning your body. The room is the level. |
-| **Photo Sphere** | Sweep the phone around; every camera frame is filed by the direction it came from, building one panorama you can then look around inside with the camera switched off. |
+The palette grabber is the answer, and it only needs one idea:
 
-No WebXR, no WebGL, no WASM, no libraries, no image recognition. Every pixel is
-positioned by arithmetic in [`js/ar-core.js`](js/ar-core.js), which is about 200
-lines of commented sines and cosines.
+> A camera frame is not a picture. It is an array of numbers you can ask
+> questions of.
 
-## The idea, for when someone asks "why would I want this?"
+The question it asks is "what are the six colours this thing is mostly made of?"
+Getting there involves two decisions worth talking about:
 
-A camera frame on its own is a flat rectangle of pixels. The orientation sensor
-on its own is three numbers. Put them together and something changes character:
+- **Counting exact colours is useless.** In a photograph almost every pixel is
+  unique, so counting them tells you nothing. Rounding each channel down to 3
+  bits drops 16.7 million possible colours into 512 buckets, and *that* is a
+  question you can answer. Throwing away detail is what makes it work.
+- **The obvious version returns six shades of beige.** One flat wall spreads
+  across several neighbouring buckets, so the six most common buckets are often
+  the same colour six times. The fix — only keep a colour if it is far enough
+  from the ones already chosen — is four lines, and the failure is much more
+  instructive than the fix.
 
-> Once you know **which way the camera was pointing**, every pixel in the frame
-> stops being "pixel (120, 84)" and becomes "the light arriving from bearing
-> 47.2°, 11.6° above the horizon".
+The distance test uses plain RGB, which is a rough stand-in for "looks
+different" to a human eye. Measuring it properly means converting to Lab, and
+that is a good place to send anyone who wants to go further.
 
-Pixels with real-world addresses can be filed, searched, drawn on, and put back.
-That single move is what turns a camera into Street View, a compass into Pokémon
-Go, and a phone into a telescope that labels the stars.
+## The point of the fourth one
 
-The maths runs in both directions, and each demo uses one of them:
-
-- **World → screen** (Magic Window, Spatial Invaders): I know where a thing *is*;
-  where do I *draw* it? Rotate the direction into the phone's frame, divide by
-  depth. That one division is the whole illusion of perspective.
-- **Screen → world** (dropping a pin): the user tapped *there*; what were they
-  pointing at? Run the same matrix backwards.
-- **Both at once** (Photo Sphere): for every slot in the panorama, work out which
-  camera pixel saw it, and copy the colour across.
-
-## The one idea in the code
-
-`DeviceOrientationEvent` hands you `alpha`, `beta` and `gamma`. The spec says to
-apply them as three rotations in a specific order, which multiply into a single
-matrix:
+Parallax is the everyday fact that when you move, near things appear to shift
+further than far things. Give each layer a depth, move it by an amount
+proportional to that depth, and a flat card acquires an inside. The entire
+effect is one number per layer:
 
 ```
-R = Rz(alpha) · Rx(beta) · Ry(gamma)
+offset = -tilt * depth * MAX_SHIFT
 ```
 
-`R` converts **device** coordinates (x = right edge of the screen, y = top edge,
-z = out through the glass) into **world** coordinates (x = East, y = North,
-z = Up). The rear camera looks down the device's `−z` axis.
+Negative depths sit behind the glass and positive ones in front, so they slide
+opposite ways and the card reads as a box rather than a picture. Three details
+do most of the work of making it feel finished rather than broken:
 
-Everything else follows from that. To draw a world point, multiply by `Rᵀ` to get
-it into the phone's frame, then divide `x` and `y` by depth. To go the other way,
-build a ray from the pixel and multiply by `R`. `Rᵀ` is the inverse because `R`
-is a rotation — undoing it costs nothing but reading the numbers in a different
-order.
+- **Nobody holds a phone at zero.** They hold it at fifty or seventy degrees,
+  wherever is comfortable. So the first reading is stored as "centre" and
+  everything after is a difference from it, otherwise the effect sits jammed
+  against one extreme. Tapping the card sets a new centre.
+- **Move things in the animation frame, not the event handler.** Sensor events
+  arrive at their own irregular pace; the screen updates once a frame.
+- **Ease towards the target instead of snapping to it.** One line, and it is the
+  whole difference between a card that glides and a card that vibrates.
 
-Three details that are easy to get wrong and very visible when you do:
-
-- **Screen rotation.** The angles are relative to the phone's *natural*
-  orientation, so when the UI flips to landscape the maths has to rotate to match
-  (`screen.orientation.angle`).
-- **Field of view.** The overlay only sits still against the real world if its
-  focal length matches the camera's. Browsers won't tell you the lens angle, so
-  the Magic Window has a slider — slide it until the floor grid stops sliding
-  against the actual floor.
-- **Smoothing.** Raw sensor data jitters. Averaging the *angles* breaks down when
-  you hold the phone upright to look at something — exactly when you need it —
-  so `ar-core.js` averages the *matrix* and straightens it afterwards.
-
-## What this deliberately cannot do
-
-It knows which way you are **facing**, not where you **are**. Turn on the spot and
-the illusion holds; take two steps sideways and the objects follow you, because
-nothing here can see that you moved. That is the honest boundary between "3
-degrees of freedom" and real AR, and it is where WebXR, SLAM and the heavyweight
-libraries earn their keep — they add *position* by tracking features in the video
-itself.
-
-Worth noticing: everything in section 2 of the menu sits entirely on the cheap
-side of that line.
+It also handles two different kinds of "no", which are worth separating: a
+standing `prefers-reduced-motion` preference set in the operating system, which
+we honour by starting still and offering an opt-in; and a browser permission,
+which can only be requested from inside a tap.
 
 ## Things to try
 
-- Slide the lens control until the floor grid stops drifting against the real
-  floor. Ask what you just measured.
-- Pin a marker to something across the room, then walk towards it. Why does it
-  run away? What extra information would fix it?
-- Change `EYE` in the Magic Window and watch the floor grid climb your shins.
-- In Photo Sphere, sweep the same wall twice and watch the seam blend — then find
-  the blend factor in `captureFrame` and turn it off.
-- Point Photo Sphere at the ceiling. Ask why the panorama smears near the poles,
-  and why world maps have the same problem with Greenland.
-- Give the game targets a `dist` that changes over time, so they charge you.
+- Point it at something nearly monochrome. Fewer than six swatches come back.
+  Is that a bug or the correct answer?
+- Lower `MIN_DIST` until the beiges reappear, and see how close it has to get to
+  the 32-wide buckets before it breaks.
+- Weight the count by saturation so a grey wall stops beating a small red sign.
+- Sample only the middle of the frame, so it reads what you point at rather than
+  what surrounds it.
+- Sort the swatches by lightness instead of by how common they are, and see
+  which ordering actually looks like a palette.
+- Set `EASE` in the parallax card to 1 and see what the smoothing was doing.
+- Give a layer a depth outside the -1 to 1 range and find where it stops
+  reading as depth and starts reading as a glitch.
+- Replace the drawn scene with your own artwork, one layer per image.
+
+## History
+
+Earlier commits contain a set of larger demos that emulated AR by combining the
+orientation sensor with the camera. They are kept in the git history but are
+deliberately not in the working tree: for real AR, reach for WebXR or a proper
+AR toolkit instead.

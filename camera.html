@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Camera and snapshot</title>
+<style>
+  body { margin:0 auto; padding:20px; max-width:560px; background:#f2f2f0; color:#1a1a1a;
+         font:15px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.lede { margin:0 0 16px; color:#666; font-size:14px; }
+  video, img { width:100%; border-radius:8px; background:#ddd; display:block; margin-bottom:10px; }
+  img { min-height:80px; }
+  button { width:100%; padding:12px; border-radius:8px; border:1px solid #bbb;
+           background:#fff; font:inherit; font-size:15px; cursor:pointer; }
+  #status { color:#666; font-size:13px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:#888; margin:20px 0 8px; }
+</style>
+</head>
+<body>
+
+<h1>Camera and snapshot</h1>
+<p class="lede">A live stream, and a single frame copied out of it.</p>
+
+<video id="video" playsinline muted></video>
+<button id="startbutton">Take photo</button>
+
+<h2>The captured frame</h2>
+<img id="photo" alt="The captured frame will appear here." />
+<canvas id="canvas" hidden></canvas>
+
+<p id="status">Requesting the camera…</p>
+
+<script>
+/* Two objects: a <video> that plays the stream, and a <canvas> you copy a
+   frame onto. Everything else people do with the camera starts here. */
+
+const video  = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const photo  = document.getElementById('photo');
+const status = document.getElementById('status');
+
+navigator.mediaDevices.getUserMedia({
+  video: { facingMode: { ideal: 'environment' } },   // rear camera on a phone
+  audio: false
+})
+.then(stream => { video.srcObject = stream; return video.play(); })
+.then(() => status.textContent = 'Live.')
+.catch(err => {
+  /* Almost always one of two things: the page is not on https/localhost, or
+     the user said no. Naming which saves a lot of confused debugging. */
+  status.textContent = 'No camera (' + err.name + '). This page must be served ' +
+                       'over https:// or from localhost, and you have to allow access.';
+});
+
+function takepicture() {
+  /* Match the canvas to the stream's real size, not the size it is displayed
+     at, or you throw away resolution on the way through. */
+  canvas.width  = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+
+  /* Once it is on a canvas it is just data: a PNG here, but equally pixels
+     you could measure, compare, or take apart. */
+  photo.src = canvas.toDataURL('image/png');
+  status.textContent = 'Captured ' + canvas.width + ' × ' + canvas.height + ' pixels.';
+}
+
+document.getElementById('startbutton').onclick = takepicture;
+</script>
+</body>
+</html>

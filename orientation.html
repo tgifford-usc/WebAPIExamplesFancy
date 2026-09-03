@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Device orientation</title>
+<style>
+  body { margin:0 auto; padding:20px; max-width:560px; background:#f2f2f0; color:#1a1a1a;
+         font:15px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.lede { margin:0 0 20px; color:#666; font-size:14px; }
+  .row { display:grid; grid-template-columns:5em 1fr auto; align-items:baseline;
+         gap:12px; padding:14px 0; border-bottom:1px solid #ddd; }
+  .name { font-family:ui-monospace,monospace; color:#666; }
+  .value { font-size:40px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .what { color:#888; font-size:12px; text-align:right; }
+  button { padding:10px 20px; border-radius:8px; border:1px solid #bbb;
+           background:#fff; font:inherit; cursor:pointer; margin-bottom:16px; }
+  #status { color:#666; font-size:13px; }
+</style>
+</head>
+<body>
+
+<h1>Device orientation</h1>
+<p class="lede">What the tilt sensor reports, unedited.</p>
+
+<button id="start" hidden>Allow motion access</button>
+
+<div class="row"><span class="name">alpha</span><span class="value" id="alpha">—</span><span class="what">around z · compass</span></div>
+<div class="row"><span class="name">beta</span><span class="value" id="beta">—</span><span class="what">around x · tipped forward/back</span></div>
+<div class="row"><span class="name">gamma</span><span class="value" id="gamma">—</span><span class="what">around y · rolled left/right</span></div>
+
+<p id="status">Waiting for the sensor…</p>
+
+<script>
+/* Three numbers, sixty times a second. This really is the whole API. */
+
+const status = document.getElementById('status');
+const start  = document.getElementById('start');
+
+function show(e) {
+  /* The angles are null on a device with no sensor, so say so rather than
+     printing "NaN" and letting people wonder. */
+  document.getElementById('alpha').textContent = e.alpha == null ? '—' : Math.round(e.alpha) + '°';
+  document.getElementById('beta').textContent  = e.beta  == null ? '—' : Math.round(e.beta) + '°';
+  document.getElementById('gamma').textContent = e.gamma == null ? '—' : Math.round(e.gamma) + '°';
+
+  /* "absolute" tells you whether alpha is a real compass bearing or just an
+     angle measured from wherever the device happened to be when it started.
+     It differs between devices, which matters the moment you rely on it. */
+  status.textContent = e.absolute
+    ? 'absolute — alpha is measured from magnetic north'
+    : 'relative — alpha is measured from wherever the device started';
+}
+
+function listen() { window.addEventListener('deviceorientation', show); }
+
+if (!window.DeviceOrientationEvent) {
+  status.textContent = 'This browser has no DeviceOrientationEvent.';
+} else if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+  /* Some browsers (Safari on iOS, and Chrome) send nothing at all until you
+     ask, and only accept the question from inside a real tap -- hence the
+     button. Note we test for the method rather than sniffing the browser:
+     which browsers need this has already changed once. */
+  start.hidden = false;
+  start.onclick = () => DeviceOrientationEvent.requestPermission()
+    .then(r => {
+      if (r === 'granted') { start.hidden = true; listen(); }
+      else status.textContent = 'Permission denied.';
+    });
+} else {
+  listen();   // browsers without that method just start sending
+}
+</script>
+</body>
+</html>

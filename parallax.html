@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tilt parallax</title>
+<style>
+  body { margin:0 auto; padding:20px; max-width:560px; background:#f2f2f0; color:#1a1a1a;
+         font:15px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.lede { margin:0 0 16px; color:#666; font-size:14px; }
+  button { padding:10px 20px; border-radius:8px; border:1px solid #bbb;
+           background:#fff; font:inherit; cursor:pointer; margin-bottom:14px; }
+  #status { color:#666; font-size:13px; }
+
+  /* The stage supplies the vanishing point. Without a perspective the card's
+     rotation would be a flat squash instead of a tilt. */
+  /* The rotated card leans outside its own layout box, so leave it room
+     rather than letting it collide with whatever follows. */
+  .stage { perspective: 900px; margin-bottom: 26px; }
+
+  .card { position:relative; aspect-ratio:3/4; border-radius:16px; overflow:hidden;
+          background:#1b1740; cursor:pointer; will-change:transform;
+          box-shadow:0 18px 40px rgba(0,0,0,.28); }
+
+  /* Every layer fills the card and is moved by script. Layers that reach the
+     edges are scaled up a little so that sliding them never exposes a gap --
+     the scale is spare material, nothing more. */
+  .layer { position:absolute; inset:0; will-change:transform; }
+
+  .sky { background:
+      radial-gradient(2px 2px at 18% 22%, #fff, transparent),
+      radial-gradient(2px 2px at 68% 12%, #fff, transparent),
+      radial-gradient(1.5px 1.5px at 82% 30%, #fff, transparent),
+      radial-gradient(1.5px 1.5px at 34% 38%, #fff, transparent),
+      radial-gradient(2px 2px at 50% 8%,  #fff, transparent),
+      radial-gradient(1.5px 1.5px at 8% 45%, #fff, transparent),
+      linear-gradient(165deg, #171339 0%, #3a2350 58%, #7d4262 100%); }
+
+  .moon { position:absolute; left:58%; top:14%; width:26%; aspect-ratio:1;
+          border-radius:50%; background:#ffe6ac;
+          box-shadow:0 0 50px 14px rgba(255,230,172,.30); }
+
+  .hill { position:absolute; left:-25%; right:-25%; border-radius:50% 50% 0 0; }
+  .hill.far  { bottom:30%; height:34%; background:#4a3570; }
+  .hill.near { bottom:0;   height:40%; background:#221b3d; }
+
+  .title { position:absolute; left:8%; right:8%; bottom:17%; color:#fff;
+           font-size:clamp(24px,7vw,38px); font-weight:700; line-height:1.05;
+           letter-spacing:-0.02em; text-shadow:0 3px 18px rgba(0,0,0,.45); }
+  .tag { position:absolute; left:8%; bottom:9%; color:#ffd9a8; font-size:12px;
+         letter-spacing:.18em; text-transform:uppercase; }
+</style>
+</head>
+<body>
+
+<h1>Tilt parallax</h1>
+<p class="lede">One flat card, six layers, and the tilt sensor. Tilt the phone —
+   or move the mouse — and the layers slide by different amounts. Tap the card to
+   re-centre it.</p>
+
+<button id="start" hidden>Allow motion access</button>
+<button id="anyway" hidden>Show it anyway</button>
+
+<div class="stage">
+  <div class="card" id="card">
+    <!-- data-depth is where each layer sits: negative is behind the glass,
+         positive is in front of it. That single number drives everything. -->
+    <div class="layer sky"  data-depth="-1"   data-scale="1.18"></div>
+    <div class="layer"      data-depth="-0.55" data-scale="1.14"><div class="moon"></div></div>
+    <div class="layer"      data-depth="-0.2"  data-scale="1.10"><div class="hill far"></div></div>
+    <div class="layer"      data-depth="0.25"  data-scale="1.06"><div class="hill near"></div></div>
+    <div class="layer"      data-depth="0.7"><div class="title">Northern<br>Light</div></div>
+    <div class="layer"      data-depth="1"><div class="tag">Tilt to look around</div></div>
+  </div>
+</div>
+
+<p id="status">Move the mouse over the card, or tilt the device.</p>
+
+<script>
+/* ---------------------------------------------------------------------------
+   Parallax is the everyday fact that when you move, near things appear to
+   shift further than far things. Give each layer a depth, move it by an amount
+   proportional to that depth, and a flat card acquires a convincing inside.
+--------------------------------------------------------------------------- */
+
+const card   = document.getElementById('card');
+const layers = [...card.querySelectorAll('.layer')];
+const status = document.getElementById('status');
+const start  = document.getElementById('start');
+const anyway = document.getElementById('anyway');
+
+const MAX_SHIFT = 30;   // pixels a depth-1 layer moves at full tilt
+const MAX_TILT  = 20;   // degrees of tilt that counts as "all the way"
+const MAX_ROT   = 7;    // degrees the whole card turns
+const EASE      = 0.12; // 0 = never moves, 1 = no smoothing at all
+
+let targetX = 0, targetY = 0;   // where we want to be, -1 to 1
+let x = 0, y = 0;               // where we actually are
+let neutral = null;             // the pose we are measuring tilt *from*
+
+const clamp = v => Math.max(-1, Math.min(1, v));
+
+/* Some people get motion sick from effects like this, and the browser will
+   tell you who. Honouring that setting costs three lines. */
+const stillness = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* -- reading the tilt ----------------------------------------------------- */
+function onOrientation(e) {
+  if (e.beta == null) return;
+
+  /* The raw angles are useless on their own: nobody holds a phone at beta 0,
+     they hold it at maybe 50 or 70 degrees, wherever is comfortable. So the
+     first reading becomes "centre" and everything after it is a difference
+     from that. Tapping the card sets a new centre. */
+  if (!neutral) {
+    neutral = { beta: e.beta, gamma: e.gamma };
+    status.textContent = 'Tilting from where you are holding it now.';
+  }
+  targetX = clamp((e.gamma - neutral.gamma) / MAX_TILT);
+  targetY = clamp((e.beta - neutral.beta) / MAX_TILT);
+}
+
+/* -- the fallback, which is also just a good desktop interaction ---------- */
+function onPointer(e) {
+  const r = card.getBoundingClientRect();
+  targetX = clamp((e.clientX - (r.left + r.width / 2)) / (r.width / 2));
+  targetY = clamp((e.clientY - (r.top + r.height / 2)) / (r.height / 2));
+}
+
+/* -- painting ------------------------------------------------------------- */
+/* We move things in the animation frame, not in the event handler. Sensor and
+   pointer events arrive at their own irregular pace; the screen only ever
+   updates once a frame, and the easing below needs a steady tick to work. */
+function frame() {
+  requestAnimationFrame(frame);
+
+  x += (targetX - x) * EASE;    // ease towards the target instead of snapping,
+  y += (targetY - y) * EASE;    // which is what stops the card from twitching
+
+  for (const layer of layers) {
+    const depth = +layer.dataset.depth;
+    const scale = layer.dataset.scale || 1;
+    layer.style.transform =
+      `translate3d(${-x * depth * MAX_SHIFT}px, ${-y * depth * MAX_SHIFT}px, 0)` +
+      ` scale(${scale})`;
+  }
+
+  /* Turning the whole card as well sells the illusion far more than the layer
+     movement does on its own. */
+  card.style.transform = `rotateY(${x * MAX_ROT}deg) rotateX(${-y * MAX_ROT}deg)`;
+}
+
+/* -- starting up ---------------------------------------------------------- */
+function listen() { window.addEventListener('deviceorientation', onOrientation); }
+
+function begin() {
+  frame();
+  window.addEventListener('pointermove', onPointer);
+
+  if (window.DeviceOrientationEvent &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    /* Same feature test as the orientation example: ask for the method, never
+       for the browser's name. */
+    start.hidden = false;
+    start.onclick = () => DeviceOrientationEvent.requestPermission()
+      .then(r => {
+        if (r !== 'granted') return status.textContent = 'Permission denied — mouse still works.';
+        start.hidden = true;
+        window.removeEventListener('pointermove', onPointer);
+        listen();
+      });
+  } else if (window.DeviceOrientationEvent) {
+    listen();
+  }
+
+  /* Tap to re-centre: whatever pose you are in becomes the new neutral. */
+  card.onclick = () => {
+    neutral = null;
+    targetX = targetY = 0;
+  };
+}
+
+/* Two different kinds of "no" have to be handled here, and they are not the
+   same thing. This one is a standing preference set in the operating system,
+   so we start still and let the reader opt in. The other, inside begin(), is
+   a browser permission that can only be asked for once, from a tap. */
+if (stillness.matches) {
+  status.textContent = 'Your system asks for reduced motion, so this is holding still.';
+  anyway.hidden = false;
+  anyway.onclick = () => {
+    anyway.hidden = true;
+    status.textContent = 'Move the mouse over the card, or tilt the device.';
+    begin();
+  };
+} else {
+  begin();
+}
+</script>
+</body>
+</html>

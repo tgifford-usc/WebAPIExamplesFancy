@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Palette grabber</title>
+
+<!-- The page is deliberately a plain light grey. A dark or coloured UI shifts
+     how you read the swatches sitting on it, which is the one thing this tool
+     must not do. -->
+<style>
+  body { margin:0; padding:20px; font:15px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif;
+         background:#f2f2f0; color:#1a1a1a; max-width:560px; margin-inline:auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.lede { margin:0 0 16px; color:#666; font-size:14px; }
+  video { width:100%; border-radius:8px; background:#ddd; display:block; cursor:pointer; }
+  #swatches { display:flex; gap:6px; margin:12px 0; min-height:96px; }
+  .swatch { flex:1; border:none; border-radius:8px; padding:8px 4px; cursor:pointer;
+            display:flex; flex-direction:column; justify-content:flex-end; min-height:96px;
+            font:inherit; font-size:11px; font-family:ui-monospace,monospace; }
+  .swatch small { opacity:.75; font-size:10px; }
+  .row { display:flex; gap:8px; }
+  button.action { flex:1; padding:10px; border-radius:8px; border:1px solid #bbb;
+                  background:#fff; font:inherit; font-size:14px; cursor:pointer; }
+  #status { color:#666; font-size:13px; min-height:20px; }
+</style>
+</head>
+<body>
+
+<h1>Palette grabber</h1>
+<p class="lede">Point the camera at anything and pull its colours out as hex codes.
+   Tap the picture to freeze it; tap a swatch to copy it.</p>
+
+<video id="view" playsinline muted></video>
+<canvas id="sample" hidden></canvas>
+<div id="swatches"></div>
+<div class="row">
+  <button class="action" id="freeze">Freeze</button>
+  <button class="action" id="copy">Copy all</button>
+</div>
+<p id="status">Starting the camera…</p>
+
+<script>
+/* ---------------------------------------------------------------------------
+   The whole idea: a camera frame is not a picture, it is an array of numbers.
+   Once you can read those numbers you can ask questions of them -- here, "what
+   are the six colours this thing is mostly made of?"
+--------------------------------------------------------------------------- */
+
+const video    = document.getElementById('view');
+const sample   = document.getElementById('sample');
+const ctx      = sample.getContext('2d', { willReadFrequently: true });
+const swatches = document.getElementById('swatches');
+const status   = document.getElementById('status');
+
+const W = 160, H = 120;   // we sample a tiny copy of the frame: 19,200 pixels is
+sample.width = W;         // far more than enough to judge colour, and it keeps
+sample.height = H;        // the whole thing fast enough to run on a phone.
+
+const WANT = 6;           // how many swatches
+const MIN_DIST = 60;      // how different two swatches must be to both survive.
+                          // Buckets are 32 wide, so this is about two buckets:
+                          // any less and neighbouring buckets sneak through.
+
+let frozen = false;
+let palette = [];
+
+/* -- 1. Ask for the camera ------------------------------------------------ */
+navigator.mediaDevices.getUserMedia({
+  video: { facingMode: { ideal: 'environment' } },   // rear camera on a phone
+  audio: false
+})
+.then(stream => { video.srcObject = stream; return video.play(); })
+.then(() => { status.textContent = 'Live. Tap the picture to freeze it.'; tick(); })
+.catch(err => {
+  status.textContent = 'No camera (' + err.name + '). This page must be served ' +
+                       'over https:// or from localhost.';
+});
+
+/* -- 2. Sample five times a second ---------------------------------------- */
+/* Not requestAnimationFrame. Colour does not change 60 times a second, and
+   reading pixels back off a canvas is the expensive part of this program. */
+function tick() {
+  if (!frozen) grab();
+  setTimeout(tick, 200);
+}
+
+function grab() {
+  ctx.drawImage(video, 0, 0, W, H);         // scale the frame down as we copy it
+  const pixels = ctx.getImageData(0, 0, W, H).data;
+  palette = dominantColours(pixels);
+  render();
+}
+
+/* -- 3. Find the dominant colours ----------------------------------------- */
+/* Counting exact colours is useless -- in a photograph almost every pixel is
+   unique. So we round each channel down to 3 bits, which drops 16.7 million
+   possible colours into 512 buckets, and count those instead. Rounding away
+   detail is what makes the question answerable. */
+function dominantColours(data) {
+  const count = new Uint32Array(512);
+  const sumR  = new Uint32Array(512),
+        sumG  = new Uint32Array(512),
+        sumB  = new Uint32Array(512);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const bucket = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5);
+    count[bucket]++;
+    sumR[bucket] += r; sumG[bucket] += g; sumB[bucket] += b;
+  }
+
+  const total = data.length / 4;
+  const busiest = [...count.keys()]
+    .filter(k => count[k])
+    .sort((a, b) => count[b] - count[a]);
+
+  /* Taking the top six buckets straight off gives you six shades of the same
+     beige, because a big flat area lands in several neighbouring buckets. So
+     we walk down the list and only keep a colour if it is far enough from the
+     ones already chosen. Distance in RGB is a rough stand-in for "looks
+     different" -- Lab space would be the honest way to measure it. */
+  const chosen = [];
+  for (const k of busiest) {
+    const c = {
+      r: Math.round(sumR[k] / count[k]),
+      g: Math.round(sumG[k] / count[k]),
+      b: Math.round(sumB[k] / count[k]),
+      share: count[k] / total
+    };
+    if (chosen.every(o => distance(o, c) > MIN_DIST)) chosen.push(c);
+    if (chosen.length === WANT) break;
+  }
+  return chosen;
+}
+
+function distance(a, b) {
+  return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+}
+
+const hex = c => '#' + [c.r, c.g, c.b]
+  .map(v => v.toString(16).padStart(2, '0')).join('');
+
+/* -- 4. Draw the swatches -------------------------------------------------- */
+function render() {
+  swatches.replaceChildren(...palette.map(c => {
+    const el = document.createElement('button');
+    el.className = 'swatch';
+    el.style.background = hex(c);
+    /* Put the label in black or white depending on how light the swatch is,
+       so it stays readable whatever the camera is pointed at. The weights are
+       the standard ones for how bright each channel looks to the eye. */
+    const light = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+    el.style.color = light > 140 ? '#000' : '#fff';
+    el.innerHTML = hex(c) + '<small>' + Math.round(c.share * 100) + '%</small>';
+    el.onclick = () => copyText(hex(c));
+    return el;
+  }));
+}
+
+/* -- 5. Getting the colours back out -------------------------------------- */
+function copyText(text) {
+  navigator.clipboard.writeText(text)
+    .then(() => status.textContent = 'Copied ' + text)
+    .catch(() => status.textContent = text);   // clipboard needs https too
+}
+
+document.getElementById('freeze').onclick = toggleFreeze;
+video.onclick = toggleFreeze;
+
+function toggleFreeze() {
+  frozen = !frozen;
+  document.getElementById('freeze').textContent = frozen ? 'Go live' : 'Freeze';
+  status.textContent = frozen ? 'Frozen. Tap a swatch to copy it.' : 'Live.';
+}
+
+document.getElementById('copy').onclick = () =>
+  copyText(palette.map(hex).join('  '));
+</script>
+</body>
+</html>
